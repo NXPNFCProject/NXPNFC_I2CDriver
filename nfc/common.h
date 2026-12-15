@@ -174,7 +174,7 @@ struct platform_configs {
 /* cold reset Features specific Parameters */
 struct cold_reset {
 	bool rsp_pending;	/* cmd rsp pending status */
-	bool in_progress;	/* for cold reset when gurad timer in progress */
+	atomic_t in_progress;	/* for cold reset when guard timer in progress (atomic: accessed from timer softirq) */
 	bool reset_protection;	/* reset protection enabled/disabled */
 	uint8_t status;		/* status from response buffer */
 	uint8_t rst_prot_src;	/* reset protection source (SPI, NFC) */

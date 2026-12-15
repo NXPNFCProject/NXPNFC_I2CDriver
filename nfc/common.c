@@ -418,10 +418,13 @@ long nfc_dev_ioctl(struct file *pfile, unsigned int cmd, unsigned long arg)
 		break;
 #endif //IS_ENABLED(CONFIG_NXP_NFC_I2C)
 	case ESE_SET_PWR:
-		ret = nfc_ese_pwr(nfc_dev, arg);
+		/* /dev/pn547 is always the NFC side; that identity comes from
+		 * the node, never from arg's caller-controlled source bits
+		 */
+		ret = nfc_ese_pwr(nfc_dev, arg, SRC_NFC);
 		break;
 	case ESE_GET_PWR:
-		ret = nfc_ese_pwr(nfc_dev, ESE_POWER_STATE);
+		ret = nfc_ese_pwr(nfc_dev, ESE_POWER_STATE, SRC_NFC);
 		break;
 	default:
 		pr_err("%s: bad cmd %lu\n", __func__, arg);
@@ -444,6 +447,7 @@ int nfc_dev_open(struct inode *inode, struct file *filp)
 	mutex_lock(&nfc_dev->dev_ref_mutex);
 
 	filp->private_data = nfc_dev;
+	nfc_dev->release_read = false;
 
 	if (nfc_dev->dev_ref_count == 0) {
 		set_valid_gpio(nfc_dev->configs.gpio.dwl_req, 0);
@@ -465,14 +469,13 @@ int nfc_dev_flush(struct file *pfile, fl_owner_t id)
 	/*
 	 * release blocked user thread waiting for pending read during close
 	 */
+	nfc_dev->release_read = true;
 	if (!mutex_trylock(&nfc_dev->read_mutex)) {
-		nfc_dev->release_read = true;
 		if (nfc_dev->nfc_disable_intr != NULL)
 			nfc_dev->nfc_disable_intr(nfc_dev);
 		wake_up(&nfc_dev->read_wq);
 		print_debug("%s: waiting for release of blocked read\n", __func__);
 		mutex_lock(&nfc_dev->read_mutex);
-		nfc_dev->release_read = false;
 	} else {
 		print_debug("%s: read thread already released\n", __func__);
 	}
@@ -501,7 +504,7 @@ int nfc_dev_close(struct inode *inode, struct file *filp)
 		 * i.e. direct calls from SPI HAL to NFC driver
 		 */
 		mutex_unlock(&nfc_dev->dev_ref_mutex);
-		nfc_ese_pwr(nfc_dev, ESE_RST_PROT_DIS_NFC);
+		nfc_ese_pwr(nfc_dev, ESE_RST_PROT_DIS_NFC, SRC_NFC);
 		mutex_lock(&nfc_dev->dev_ref_mutex);
 	}
 	if (nfc_dev->dev_ref_count > 0)

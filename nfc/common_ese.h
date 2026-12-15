@@ -91,7 +91,12 @@ enum ese_ioctl_request {
 					(buf[1] == RST_PROT_OID)))
 
 void wakeup_on_prop_rsp(struct nfc_dev *nfc_dev, uint8_t *buf);
-int nfc_ese_pwr(struct nfc_dev *nfc_dev, unsigned long arg);
+/*
+ * caller_src must be derived from which device node is calling
+ * (SRC_NFC for /dev/pn547, SRC_SPI for /dev/p61, SRC_OTHER for in-kernel
+ * callers) -- never from bits inside arg, which the caller controls.
+ */
+int nfc_ese_pwr(struct nfc_dev *nfc_dev, unsigned long arg, enum reset_source caller_src);
 void ese_cold_reset_release(struct nfc_dev *nfc_dev);
 void common_ese_init(struct nfc_dev *nfc_dev);
 void common_ese_exit(struct nfc_dev *nfc_dev);

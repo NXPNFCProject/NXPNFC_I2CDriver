@@ -124,15 +124,17 @@ int i2c_read(struct nfc_dev *nfc_dev, char *buf, size_t count, int timeout)
 	if (!gpio_get_value(nfc_gpio->irq)) {
 		while (1) {
 			ret = 0;
-			if (!i2c_dev->irq_enabled) {
+			if (!i2c_dev->irq_enabled && !nfc_dev->release_read) {
 				i2c_dev->irq_enabled = true;
 				enable_irq(i2c_dev->client->irq);
+			} else {
+				pr_info("%s: release_read is set, don't enable irq\n", __func__);
 			}
 			if (!gpio_get_value(nfc_gpio->irq)) {
 				if (timeout) {
 					ret = wait_event_interruptible_timeout(
 						nfc_dev->read_wq,
-						!i2c_dev->irq_enabled,
+						(nfc_dev->release_read || !i2c_dev->irq_enabled),
 						msecs_to_jiffies(timeout));
 					if (ret <= 0) {
 						pr_err("%s: timeout error\n",
@@ -142,7 +144,7 @@ int i2c_read(struct nfc_dev *nfc_dev, char *buf, size_t count, int timeout)
 				} else {
 					ret = wait_event_interruptible(
 						nfc_dev->read_wq,
-						!i2c_dev->irq_enabled);
+						(nfc_dev->release_read || !i2c_dev->irq_enabled));
 					if (ret) {
 						pr_err("%s: err wakeup of wq\n",
 						       __func__);
@@ -284,6 +286,8 @@ static ssize_t nfc_i2c_dev_read(struct file *filp, char __user *buf, size_t coun
 {
 	int ret;
 	struct nfc_dev *nfc_dev = (struct nfc_dev *)filp->private_data;
+	if (count > MAX_NCI_BUFFER_SIZE)
+		count = MAX_NCI_BUFFER_SIZE;
 
 	if (!nfc_dev) {
 		pr_err("%s: device doesn't exist anymore\n", __func__);
@@ -466,6 +470,7 @@ int nfc_i2c_dev_probe(struct i2c_client *client)
 	return 0;
 err_nfc_misc_unregister:
 	nfc_misc_unregister(nfc_dev, DEV_COUNT);
+	common_ese_exit(nfc_dev);
 err_mutex_destroy:
 	mutex_destroy(&nfc_dev->dev_ref_mutex);
 	mutex_destroy(&nfc_dev->read_mutex);
@@ -499,6 +504,7 @@ void nfc_i2c_dev_remove(struct i2c_client *client)
 		pr_err("%s: device already in use\n", __func__);
 		return;
 	}
+	common_ese_exit(nfc_dev);
 #if IS_ENABLED(CONFIG_NXP_COLD_RESET)
 	nfc_dev_cold_reset_flush();
 #endif
